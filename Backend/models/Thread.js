@@ -10,6 +10,12 @@ const MessageSchema = new mongoose.Schema({
         type: String,
         required: true
     },
+
+    toolsUsed:{
+        type: [String] , 
+        default:[]
+    },
+
     timestamp: {
         type: Date,
         default: Date.now
@@ -31,6 +37,13 @@ const ThreadSchema = new mongoose.Schema({
         type: Date,
         default: Date.now
     },
+    
+    userId:{
+        type:String,
+        required:true,
+        index:true
+    },
+    
     updatedAt: {
         type: Date,
         default: Date.now

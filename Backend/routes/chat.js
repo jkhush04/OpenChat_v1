@@ -1,118 +1,91 @@
 import express from "express";
 import Thread from "../models/Thread.js";
-import getOpenAIAPIResponse from "../utils/openai.js";
 import retrieveContext from "../utils/rag.js";
+import { chatWithTools, TOOL_RULES } from "../chatWithTools.js";
 
 const router = express.Router();
 
-//test
-router.post("/test", async(req, res) => {
-    try {
-        const thread = new Thread({
-            threadId: "abc",
-            title: "Testing New Thread2"
-        });
-
-        const response = await thread.save();
-        res.send(response);
-    } catch(err) {
-        console.log(err);
-        res.status(500).json({error: "Failed to save in DB"});
-    }
+// only THIS user's threads, and only the fields the sidebar needs
+router.get("/thread", async (req, res) => {
+  try {
+    const threads = await Thread.find({ userId: req.userId })
+      .select("threadId title updatedAt")
+      .sort({ updatedAt: -1 });
+    res.json(threads);
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ error: "Failed to fetch threads" });
+  }
 });
 
-//Get all threads
-router.get("/thread", async(req, res) => {
-    try {
-        const threads = await Thread.find({}).sort({updatedAt: -1});
-        //descending order of updatedAt...most recent data on top
-        res.json(threads);
-    } catch(err) {
-        console.log(err);
-        res.status(500).json({error: "Failed to fetch threads"});
-    }
-});
-
-router.get("/thread/:threadId", async(req, res) => {
-    const {threadId} = req.params;
-
-    try {
-        const thread = await Thread.findOne({threadId});
-
-        if(!thread) {
-            res.status(404).json({error: "Thread not found"});
-        }
-
-        res.json(thread.messages);
-    } catch(err) {
-        console.log(err);
-        res.status(500).json({error: "Failed to fetch chat"});
-    }
+router.get("/thread/:threadId", async (req, res) => {
+  try {
+    const thread = await Thread.findOne({ threadId: req.params.threadId, userId: req.userId });
+    if (!thread) return res.status(404).json({ error: "Thread not found" });
+    res.json(thread.messages);
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ error: "Failed to fetch chat" });
+  }
 });
 
 router.delete("/thread/:threadId", async (req, res) => {
-    const {threadId} = req.params;
-
-    try {
-        const deletedThread = await Thread.findOneAndDelete({threadId});
-
-        if(!deletedThread) {
-            res.status(404).json({error: "Thread not found"});
-        }
-
-        res.status(200).json({success : "Thread deleted successfully"});
-
-    } catch(err) {
-        console.log(err);
-        res.status(500).json({error: "Failed to delete thread"});
-    }
+  try {
+    const deleted = await Thread.findOneAndDelete({ threadId: req.params.threadId, userId: req.userId });
+    if (!deleted) return res.status(404).json({ error: "Thread not found" });
+    res.status(200).json({ success: "Thread deleted successfully" });
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ error: "Failed to delete thread" });
+  }
 });
 
-router.post("/chat", async(req, res) => {
-    const {threadId, message} = req.body;
+router.post("/chat", async (req, res) => {
+  const { threadId, message } = req.body;
 
-    if(!threadId || !message) {
-        return res.status(400).json({error: "missing required fields"});
+  if (!threadId || typeof message !== "string" || !message.trim()) {
+    return res.status(400).json({ error: "missing required fields" });
+  }
+  if (message.length > 2000) {
+    return res.status(400).json({ error: "Message is too long (max 2000 characters)." });
+  }
+
+  try {
+    let thread = await Thread.findOne({ threadId, userId: req.userId });
+    if (!thread) {
+      thread = new Thread({ threadId, userId: req.userId, title: message.slice(0, 50), messages: [] });
     }
 
-    try {
-        let thread = await Thread.findOne({threadId});
+    // last 6 messages as history. Taken BEFORE adding the new message, so it isn't sent twice.
+    const history = thread.messages.slice(-6).map((m) => ({ role: m.role, content: m.content }));
 
-        if(!thread) {
-            //create a new thread in Db
-            thread = new Thread({
-                threadId,
-                title: message,
-                messages: [{role: "user", content: message}]
-            });
-        } else {
-            thread.messages.push({role: "user", content: message});
-        }
+    const context = await retrieveContext(message); // your existing RAG step
 
-        // RAG step: look up relevant chunks from the Pinecone knowledge base
-        // for this specific message. Returns null if RAG isn't configured or
-        // nothing relevant was found — in that case the model just answers
-        // normally, exactly like before this feature was added.
-        const context = await retrieveContext(message);
+    const messages = [
+      { role: "system", content: TOOL_RULES },
+      ...history,
+      {
+        role: "user",
+        content: `Context from the knowledge base:\n${context || "No relevant information was found in the knowledge base."}\n\nQuestion: ${message}`,
+      },
+    ];
 
-        const assistantReply = await getOpenAIAPIResponse(message, context);
+    const { answer, toolsUsed } = await chatWithTools({ messages, userId: req.userId });
+    if (!answer) throw new Error("AI service did not return a reply.");
 
-        if (!assistantReply) {
-            throw new Error("AI service did not return a reply.");
-        }
+    // save the PLAIN question (not the context-stuffed one) and the answer
+    thread.messages.push({ role: "user", content: message });
+    thread.messages.push({ role: "assistant", content: answer, toolsUsed });
+    thread.updatedAt = new Date();
+    await thread.save();
 
-        thread.messages.push({role: "assistant", content: assistantReply});
-        thread.updatedAt = new Date();
-
-        await thread.save();
-        res.status(200).json({reply: assistantReply, threadId: thread.threadId, title: thread.title});
-    } catch(err) {
-        console.log(err);
-        res.status(500).json({error: err.message || "something went wrong"});
-    }
+    res.status(200).json({ reply: answer, toolsUsed, threadId: thread.threadId, title: thread.title });
+  }  catch (err) {
+  console.log(err);
+  if (err.code === 11000) return res.status(409).json({ error: "This chat ID is already in use. Please start a new chat." });
+  if (err.status === 429) return res.status(429).json({ error: "The AI service is busy. Please wait a minute and try again." });
+  res.status(500).json({ error: "Something went wrong. Please try again." });
+}
 });
-
-
-
 
 export default router;
