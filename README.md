@@ -1,221 +1,180 @@
-# OpenChat with RAG
-
-OpenChat is a full-stack AI chat application with persistent conversations and optional Retrieval-Augmented Generation (RAG). It uses Google Gemini for assistant responses, MongoDB for chat threads, and Pinecone to retrieve relevant passages from a project knowledge base.
-
-When RAG is configured, the backend searches the knowledge base for passages related to each question and supplies them to Gemini as context. If RAG is not configured, or retrieval fails or returns no results, chat falls back to a regular Gemini response.
-
-## Contents
-
-- [Features](#features)
-- [What It Solves](#what-it-solves)
-- [Technology Stack](#technology-stack)
-- [Architecture](#architecture)
-- [RAG Pipeline](#rag-pipeline)
-- [Run Locally](#run-locally)
-- [Run with Docker Compose](#run-with-docker-compose)
-- [Project Structure](#project-structure)
-- [API](#api)
-- [Ideas for Improvement](#ideas-for-improvement)
-- [Useful Links](#useful-links)
-
-## Features
-
-- Chat UI with multiple conversation threads.
-- Persistent thread titles, messages, and timestamps in MongoDB.
-- Gemini-powered assistant responses.
-- Optional RAG over Markdown and text files in `Backend/nova-helpdesk-knowledge-base/`.
-- Pinecone similarity search with retrieved source filenames included in the model context.
-- Markdown rendering and syntax highlighting for assistant replies.
-- Docker Compose setup for the frontend, backend, and MongoDB.
-- Graceful retrieval fallback: chat can still answer without Pinecone context.
-
-## What It Solves
-
-A general-purpose language model may not know private, project-specific, or recently maintained information. OpenChat provides a straightforward way to make a chat assistant answer questions using a curated set of documents. RAG retrieves relevant passages for each question and places them in the prompt, helping responses stay grounded in the available material without training a model on those documents.
-
-The application also supplies the surrounding chat product basics: a browser interface, conversation history, and persistent storage.
-
-## Technology Stack
-
-| Area | Technology | Role |
-| --- | --- | --- |
-| Frontend | React 19, Vite | Chat interface and development/build tooling |
-| Rendering | `react-markdown`, `rehype-highlight` | Markdown and code-block rendering |
-| Backend | Node.js, Express 5 | Chat and thread HTTP API |
-| Chat model | Gemini 2.5 Flash through Google's OpenAI-compatible endpoint | Generates assistant replies |
-| Embeddings | Google Generative AI embeddings (`gemini-embedding-001`) | Converts questions and document chunks to vectors |
-| Vector search | Pinecone, LangChain | Stores and retrieves knowledge-base vectors |
-| Persistence | MongoDB, Mongoose | Stores threads and messages |
-| Containers | Docker, Docker Compose, Nginx | Runs the app services and serves/proxies the frontend |
-
-## Architecture
-
+# Nova Assist: AI Helpdesk Assistant (RAG + MCP Tools)
+ 
+Nova Assist is a full-stack chat assistant for employee helpdesk questions. It answers policy and IT how-to questions from a knowledge base (RAG), and it can **raise support tickets** and **check ticket status** by calling tools exposed through an **MCP (Model Context Protocol) server**.
+ 
+> Built as an independent prototype for the TCS Xplore **Zeta Innovate** challenge. "Nova IT Services", its policies and its tickets are **fictional demo data**. This is not an official TCS tool.
+ 
+**Demo video:** [ADD YOUR VIDEO LINK HERE]
+ 
+## The problem
+ 
+Employees keep asking the same questions: how many leaves do I get, how do I set up the VPN, what do I do about a lost laptop. A general language model does not know a company's own policies, cannot create a ticket, and cannot report the live status of one. Nova Assist combines three things to solve this:
+ 
+1. **RAG** to answer from the company's own documents.
+2. **MCP tools** to take actions and read live data (tickets).
+3. **A tool-calling loop** so the model decides which of these a question needs.
+## What it does
+ 
+- Answers policy and how-to questions from 15 knowledge-base documents.
+- Creates a ticket (category, priority, summary, description) when the user asks for one.
+- Reports the current status of a ticket by its ID (for example `T-1001`).
+- Remembers the recent conversation (last 6 messages) so follow-up questions work.
+- Says it does not know when the documents do not contain the answer.
+- Shows which tool was used under the reply (for example "Used tool: create_ticket").
+- Keeps each browser's chats and tickets private using an anonymous per-browser user ID.
+## How a question is handled
+ 
 ```mermaid
 flowchart LR
-    User[User in browser] --> UI[React and Vite UI]
-    UI -->|HTTP /api| API[Express API]
-    API -->|load and save threads| Mongo[(MongoDB)]
-    API -->|embed question and search| Pinecone[(Pinecone index)]
-    API -->|question plus retrieved context| Gemini[Gemini 2.5 Flash]
-    Gemini --> API
-    API --> UI
-    Docs[Markdown and text files] --> Ingest[Ingestion script]
-    Ingest -->|split, embed, upsert| Pinecone
-    Embed[Google embedding model] -. used by ingestion and search .-> Ingest
-    Embed -.-> API
+    U[User in browser] --> UI[React UI]
+    UI -->|"/api/chat + x-user-id"| API[Express API]
+    API -->|embed question, search| PC[(Pinecone)]
+    API -->|"history + context + question + tool list"| LLM[Gemini]
+    LLM -->|"tool call requested"| API
+    API -->|"callTool + userId"| MCP[MCP server]
+    MCP --> DB[(MongoDB: tickets)]
+    API <--> TH[(MongoDB: threads)]
+    LLM -->|final answer| API --> UI
 ```
-
-The browser sends chat and thread requests to the Express API. For each chat message, the API retrieves context when RAG is configured, asks Gemini for a reply, and stores the user and assistant messages in the thread document. MongoDB and Pinecone have separate responsibilities: MongoDB stores conversation history; Pinecone stores searchable knowledge-base vectors.
-
-## RAG Pipeline
-
-### Indexing documents
-
-1. Add `.md` or `.txt` documents to `Backend/nova-helpdesk-knowledge-base/`.
-2. Run `npm run ingest` from `Backend/`.
-3. `Backend/scripts/ingest.js` loads each supported file and records its filename as document metadata.
-4. LangChain's `RecursiveCharacterTextSplitter` divides text into chunks of 500 characters with 50 characters of overlap.
-5. Google `gemini-embedding-001` converts each chunk into an embedding, and the script writes the chunks and vectors to the configured Pinecone index.
-
-### Answering a question
-
-1. The chat route receives a user message and calls `Backend/utils/rag.js`.
-2. The question is embedded and Pinecone similarity search returns up to four relevant chunks.
-3. The backend adds the retrieved text and source filenames to the prompt sent to Gemini 2.5 Flash.
-4. Gemini generates the reply, which is saved to MongoDB and returned to the browser.
-
-The current prompt asks the model to use retrieved context, but if the context does not contain an answer, it permits the model to answer from its own knowledge. This is useful for a general assistant, but it is not a strict source-only or citation-enforcing mode.
-
-More detail is available in [`Backend/nova-helpdesk-knowledge-base/rag-pipeline.md`](Backend/nova-helpdesk-knowledge-base/rag-pipeline.md) and [`Backend/nova-helpdesk-knowledge-base/openchat-overview.md`](Backend/nova-helpdesk-knowledge-base/openchat-overview.md).
-
-## Run Locally
-
-### Prerequisites
-
-- Node.js 22.12 or newer and npm (recommended for the Vite 8 frontend; the backend Docker image uses Node.js 18).
-- A running MongoDB instance (local or hosted).
-- A Google AI Studio API key for Gemini chat. Use the same key for embeddings if enabling RAG.
-- A Pinecone API key and index only if enabling RAG.
-
+ 
+1. The backend embeds the question and retrieves the most relevant chunks from Pinecone.
+2. It sends the recent history, the retrieved context and the question to Gemini, along with the list of available MCP tools.
+3. If Gemini needs a tool, the backend runs it on the MCP server and returns the result to Gemini. This repeats for at most 3 rounds.
+4. The final answer and the list of tools used are saved in the thread and returned to the UI.
+## MCP tools
+ 
+| Tool | Purpose | Inputs |
+| --- | --- | --- |
+| `create_ticket` | Create a support ticket | `category`, `priority` (P1 to P4), `summary`, `description` |
+| `get_ticket_status` | Get the current status of a ticket | `ticketId` (format `T-1001`) |
+ 
+Input values are validated with Zod. Categories are Network, Hardware, Software, Access, Email, HR-Systems and Security. The priorities, categories and response times match the ticketing guide in the knowledge base.
+ 
+**Security design:** the `userId` is never chosen by the model. It is removed from the tool schema that the model sees, and the backend adds it from the request. A user can therefore only create and read their own tickets.
+ 
+## Knowledge base
+ 
+`Backend/nova-helpdesk-knowledge-base/` contains 15 documents written for this project: leave policy, work from home and working hours, code of conduct, onboarding, VPN, password and MFA, laptop support, software requests, access requests, email and Teams, travel and expenses, holiday calendar, data handling, phishing reporting, and the ticketing guide (categories, priorities and target times).
+ 
+## Evaluation
+ 
+`eval/test-questions.md` contains 25 test questions with expected answers: 20 answerable from the documents, 3 that the documents do not cover (the assistant should say it does not know), and 2 for the MCP tools.
+ 
+| Test group | Result |
+| --- | --- |
+| Questions answered from documents (20) | [X] / 20 correct |
+| Questions the documents do not cover (3) | [X] / 3 correctly declined |
+| Tool questions (2) | [X] / 2 correct |
+ 
+[Add one or two lines on what failed and what you learned.]
+ 
+## Technology stack
+ 
+| Area | Technology |
+| --- | --- |
+| Frontend | React, Vite, react-markdown |
+| Backend | Node.js, Express 5 |
+| Chat model | Google Gemini, through Google's OpenAI-compatible endpoint (model set in `GEMINI_MODEL`) |
+| Embeddings and vector search | Gemini embeddings, Pinecone, LangChain |
+| Tools | MCP server using `@modelcontextprotocol/sdk` and Zod |
+| Database | MongoDB with Mongoose (threads and tickets) |
+| Deployment | Docker, Docker Compose, Nginx |
+ 
+## Run locally
+ 
 ### 1. Configure the backend
-
-Create `Backend/.env` with:
-
+ 
+Create `Backend/.env`:
+ 
 ```dotenv
 GEMINI_API_KEY=your_google_ai_studio_key
+GEMINI_MODEL=your_gemini_model_name
 MONGODB_URI=mongodb://127.0.0.1:27017/openchat
-
-# Required only for RAG and document ingestion
 PINECONE_API_KEY=your_pinecone_api_key
 PINECONE_INDEX_NAME=your_index_name
 ```
-
-The Pinecone index must be configured for the vector dimension produced by `gemini-embedding-001`. Keep API keys private and do not commit `.env` files.
-
-### 2. Install and start the backend
-
+ 
+The Pinecone index must use the vector dimension of the embedding model. Gemini model names change over time, so choose one that is currently available for your key. Never commit `.env` files.
+ 
+### 2. Start the backend
+ 
 ```bash
 cd Backend
 npm install
+npm run ingest   # loads the knowledge base into Pinecone (re-run after editing documents)
 npm run dev
 ```
-
-The API listens on `http://localhost:8080`.
-
-### 3. Install and start the frontend
-
-In a second terminal:
-
+ 
+The API listens on `http://localhost:8080`. The MCP server is started automatically by the backend as a child process. You should see `MCP tools ready: create_ticket, get_ticket_status` in the log.
+ 
+### 3. Start the frontend
+ 
 ```bash
 cd Frontend
 npm install
 npm run dev
 ```
-
-Open the Vite URL printed in the terminal. The frontend currently calls the API at `http://localhost:8080`, so keep the backend on that port while using the Vite development server.
-
-### 4. Ingest the knowledge base (RAG only)
-
-With the backend environment configured and Pinecone index available:
-
-```bash
-cd Backend
-npm run ingest
-```
-
-Re-run ingestion after adding or editing knowledge-base files. This script upserts document chunks; it does not currently clear old vectors or track document versions, so repeated ingestion after substantial document changes may leave stale chunks in the index.
-
-## Run with Docker Compose
-
-Docker Compose runs the frontend on port `3000`, the backend on port `8080`, and MongoDB on its internal Compose network.
-
-1. Create `Backend/.env` and set at least `GEMINI_API_KEY`. Add the two Pinecone variables if using RAG.
-2. From the project root, start the stack:
-
+ 
+### Docker Compose
+ 
 ```bash
 docker compose up --build
 ```
-
-3. Open [http://localhost:3000](http://localhost:3000).
-
-Compose sets `MONGODB_URI` to the Compose MongoDB service and persists database files in the `mongo_data` volume. The backend `.env` file is required by the Compose configuration even when running without RAG. To stop the services, press `Ctrl+C`, then run `docker compose down`. The named MongoDB volume is retained unless explicitly removed.
-
-To ingest documents in the containerized setup, run the one-off script with the backend service environment after starting the stack:
-
+ 
+The app is served at `http://localhost:3000`, and Nginx proxies `/api` to the backend.
+ 
+### Test the MCP server on its own
+ 
 ```bash
-docker compose exec backend npm run ingest
+cd Backend
+npx @modelcontextprotocol/inspector node mcp-server/index.js
 ```
-
-## Project Structure
-
+ 
+## Project structure
+ 
 ```text
 .
 ├── Backend/
-│   ├── nova-helpdesk-knowledge-base/       # Markdown/text source documents
-│   ├── models/Thread.js      # MongoDB thread/message schema
-│   ├── routes/chat.js        # Chat and thread API routes
-│   ├── scripts/ingest.js     # Document chunking and vector indexing
+│   ├── mcp-server/                    # MCP server: create_ticket, get_ticket_status
+│   ├── nova-helpdesk-knowledge-base/  # 15 fictional company documents
+│   ├── models/Thread.js               # Thread and message schema (with userId)
+│   ├── routes/chat.js                 # Chat and thread routes
+│   ├── scripts/ingest.js              # Chunk, embed and index documents
 │   ├── utils/
-│   │   ├── openai.js         # Gemini chat request and prompt construction
-│   │   ├── rag.js            # Runtime retrieval
-│   │   └── vectorStore.js    # Gemini embeddings and Pinecone setup
-│   └── server.js             # Express app and MongoDB connection
-├── Frontend/
-│   └── src/                  # React chat UI
-└── docker-compose.yml        # Local multi-service stack
+│   │   ├── mcpClient.js               # Starts the MCP server, lists and runs tools
+│   │   ├── rag.js                     # Retrieval from Pinecone
+│   │   └── vectorStore.js             # Embeddings and Pinecone setup
+│   ├── chatWithTools.js               # Model call and tool-calling loop
+│   └── server.js                      # Express app, user-id check, rate limit
+├── Frontend/src/                      # React chat UI, API helper (api.js)
+├── eval/test-questions.md             # Evaluation questions
+└── docker-compose.yml
 ```
-
+ 
 ## API
-
+ 
+All `/api` requests need an `x-user-id` header (the frontend creates one per browser).
+ 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `POST` | `/api/chat` | Send a message; creates or updates a thread and returns the assistant reply |
-| `GET` | `/api/thread` | List conversation threads, newest updated first |
-| `GET` | `/api/thread/:threadId` | Get messages for a thread |
-| `DELETE` | `/api/thread/:threadId` | Delete a thread |
-| `POST` | `/api/test` | Test route that creates a sample thread |
+| `POST` | `/api/chat` | Send a message. Returns `reply`, `toolsUsed`, `threadId`, `title` |
+| `GET` | `/api/thread` | List this user's threads |
+| `GET` | `/api/thread/:threadId` | Get messages of one of this user's threads |
+| `DELETE` | `/api/thread/:threadId` | Delete one of this user's threads |
+ 
+## Safety and reliability measures
+ 
+- Tool inputs are validated with Zod, and the model can only pick allowed categories and priorities.
+- The model never controls `userId`. Threads and tickets are filtered by the user's ID.
+- Request body size is limited, and messages are limited to 2000 characters.
+- Rate limiting on the API protects the model quota.
+- Raw internal errors are not returned to users.
+- The model is instructed to treat document text and tool results as data, not as instructions, and to say it does not know when the context has no answer.
+## Limitations and future work
+ 
+- Users are identified by an anonymous browser ID, not by login. Real authentication would be the next step.
+- The ticket system is a demo. Tickets are created and read, but there is no agent side to update them.
+- Retrieved sources are not yet shown as citations in the UI.
+- No automated tests or CI pipeline yet. Testing so far is the 25-question evaluation set and manual checks.
+- Quality depends on the chosen Gemini model and its free-tier limits.
 
-## Ideas for Improvement
-
-- **Configurable API URL:** move the frontend's hard-coded `http://localhost:8080` into a Vite environment variable and use the Nginx `/api` proxy in production.
-- **Safer API behavior:** validate inputs, return consistent errors, add health checks, and avoid returning raw provider errors to clients.
-- **Reliability:** wait for MongoDB readiness before accepting requests; add retries/timeouts and verify Gemini response status and shape before reading its content.
-- **RAG quality:** make chunk size and top-k configurable, add metadata filters and relevance thresholds, and evaluate retrieval against a small question/answer test set.
-- **Source transparency:** return retrieved source metadata to the frontend and render citations; consider a strict mode that does not answer beyond retrieved evidence.
-- **Index lifecycle:** use stable document IDs, remove obsolete chunks on re-ingestion, and record document hashes/version metadata to make indexing repeatable.
-- **Security and operations:** add authentication, rate limiting, request limits, secret management, structured logs, and monitoring before exposing the service publicly.
-- **Conversation quality:** include recent thread history in the model request; the current request sends only the latest user message plus retrieved context.
-- **Testing and maintainability:** add backend/API and RAG tests, a CI workflow, a `.env.example`, and TypeScript or stronger runtime validation as the project grows.
-
-## Useful Links
-
-- [React](https://react.dev/)
-- [Vite](https://vite.dev/)
-- [Express](https://expressjs.com/)
-- [MongoDB](https://www.mongodb.com/docs/)
-- [Mongoose](https://mongoosejs.com/docs/)
-- [Google AI Studio](https://aistudio.google.com/)
-- [Gemini API documentation](https://ai.google.dev/gemini-api/docs)
-- [Pinecone documentation](https://docs.pinecone.io/)
-- [LangChain JS documentation](https://js.langchain.com/docs/)
-- [Docker Compose](https://docs.docker.com/compose/)
