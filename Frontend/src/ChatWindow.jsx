@@ -3,24 +3,24 @@ import Chat from "./Chat.jsx";
 import { MyContext } from "./MyContext.jsx";
 import { useContext, useState, useEffect } from "react";
 import {ScaleLoader} from "react-spinners";
+import { apiFetch } from "./api.js";
 
 function ChatWindow() {
     const {prompt, setPrompt, reply, setReply, currThreadId, setPrevChats, setNewChat, refreshThreads} = useContext(MyContext);
     const [loading, setLoading] = useState(false);
     const [isOpen, setIsOpen] = useState(false);
     const [error, setError] = useState(null);
+    const [lastTools, setLastTools] = useState([]);
 
     const getReply = async () => {
-        if (!prompt.trim()) return;
+        if (!prompt.trim() || loading) return;
 
         setLoading(true);
         setNewChat(false);
 
         const options = {
             method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
+         
             body: JSON.stringify({
                 message: prompt,
                 threadId: currThreadId
@@ -28,13 +28,14 @@ function ChatWindow() {
         };
 
         try {
-            const response = await fetch("http://localhost:8080/api/chat", options);
+            const response = await apiFetch("/api/chat", options);
             const data = await response.json();
 
             if (!response.ok || !data.reply) {
                 throw new Error(data.error || "Unable to fetch assistant response.");
             }
-
+            
+            setLastTools(data.toolsUsed || []);
             setReply(data.reply);
             setError(null);
             refreshThreads();
@@ -61,7 +62,8 @@ function ChatWindow() {
                     content: prompt
                 },{
                     role: "assistant",
-                    content: reply
+                    content: reply,
+                    toolsUsed: lastTools
                 }]
             ));
         }

@@ -5,6 +5,10 @@ import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import "highlight.js/styles/github-dark.css";
 
+
+const ToolBadge = ({ tools }) =>
+  tools?.length > 0 ? <small className="toolBadge">🛠 Used tool: {tools.join(", ")}</small> : null;
+
 function Chat() {
     const {newChat, prevChats, reply} = useContext(MyContext);
     const [latestReply, setLatestReply] = useState(null);
@@ -40,8 +44,10 @@ function Chat() {
                         <div className={chat.role === "user"? "userDiv" : "gptDiv"} key={idx}>
                             {
                                 chat.role === "user"? 
-                                <p className="userMessage">{chat.content}</p> : 
+                                <p className="userMessage">{chat.content}</p> : <>
                                 <ReactMarkdown rehypePlugins={[rehypeHighlight]}>{chat.content}</ReactMarkdown>
+                                     <ToolBadge tools={chat.toolsUsed} />  
+                                     </>
                             }
                         </div>
                     )
@@ -54,10 +60,12 @@ function Chat() {
                                 latestReply === null ? (
                                     <div className="gptDiv" key={"non-typing"} >
                                     <ReactMarkdown rehypePlugins={[rehypeHighlight]}>{prevChats[prevChats.length-1].content}</ReactMarkdown>
+                                       <ToolBadge tools={prevChats[prevChats.length - 1].toolsUsed} /> 
                                 </div>
                                 ) : (
                                     <div className="gptDiv" key={"typing"} >
                                      <ReactMarkdown rehypePlugins={[rehypeHighlight]}>{latestReply}</ReactMarkdown>
+                                        <ToolBadge tools={prevChats[prevChats.length - 1].toolsUsed} /> 
                                 </div>
                                 )
 

@@ -4,6 +4,7 @@ import ChatWindow from "./ChatWindow.jsx";
 import {MyContext} from "./MyContext.jsx";
 import { useState, useEffect } from 'react';
 import {v1 as uuidv1} from "uuid";
+import {apiFetch} from "./api.js";
 
 function App() {
   const [prompt, setPrompt] = useState("");
@@ -15,7 +16,7 @@ function App() {
 
   const refreshThreads = async () => {
     try {
-      const response = await fetch("http://localhost:8080/api/thread");
+      const response = await apiFetch("/api/thread");
       const data = await response.json();
       const filteredData = data.map(thread => ({threadId: thread.threadId, title: thread.title}));
       setAllThreads(filteredData);

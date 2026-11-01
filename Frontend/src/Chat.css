@@ -32,3 +32,10 @@
 pre {
     white-space: pre-wrap;
 }
+
+.toolBadge {
+    display: block;
+    margin-top: 6px;
+    font-size: 12px;
+    opacity: 0.7;
+}
