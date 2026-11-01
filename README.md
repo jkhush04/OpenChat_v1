@@ -23,7 +23,7 @@ When RAG is configured, the backend searches the knowledge base for passages rel
 - Chat UI with multiple conversation threads.
 - Persistent thread titles, messages, and timestamps in MongoDB.
 - Gemini-powered assistant responses.
-- Optional RAG over Markdown and text files in `Backend/knowledge_base/`.
+- Optional RAG over Markdown and text files in `Backend/nova-helpdesk-knowledge-base/`.
 - Pinecone similarity search with retrieved source filenames included in the model context.
 - Markdown rendering and syntax highlighting for assistant replies.
 - Docker Compose setup for the frontend, backend, and MongoDB.
@@ -71,7 +71,7 @@ The browser sends chat and thread requests to the Express API. For each chat mes
 
 ### Indexing documents
 
-1. Add `.md` or `.txt` documents to `Backend/knowledge_base/`.
+1. Add `.md` or `.txt` documents to `Backend/nova-helpdesk-knowledge-base/`.
 2. Run `npm run ingest` from `Backend/`.
 3. `Backend/scripts/ingest.js` loads each supported file and records its filename as document metadata.
 4. LangChain's `RecursiveCharacterTextSplitter` divides text into chunks of 500 characters with 50 characters of overlap.
@@ -86,7 +86,7 @@ The browser sends chat and thread requests to the Express API. For each chat mes
 
 The current prompt asks the model to use retrieved context, but if the context does not contain an answer, it permits the model to answer from its own knowledge. This is useful for a general assistant, but it is not a strict source-only or citation-enforcing mode.
 
-More detail is available in [`Backend/knowledge_base/rag-pipeline.md`](Backend/knowledge_base/rag-pipeline.md) and [`Backend/knowledge_base/openchat-overview.md`](Backend/knowledge_base/openchat-overview.md).
+More detail is available in [`Backend/nova-helpdesk-knowledge-base/rag-pipeline.md`](Backend/nova-helpdesk-knowledge-base/rag-pipeline.md) and [`Backend/nova-helpdesk-knowledge-base/openchat-overview.md`](Backend/nova-helpdesk-knowledge-base/openchat-overview.md).
 
 ## Run Locally
 
@@ -171,7 +171,7 @@ docker compose exec backend npm run ingest
 ```text
 .
 ├── Backend/
-│   ├── knowledge_base/       # Markdown/text source documents
+│   ├── nova-helpdesk-knowledge-base/       # Markdown/text source documents
 │   ├── models/Thread.js      # MongoDB thread/message schema
 │   ├── routes/chat.js        # Chat and thread API routes
 │   ├── scripts/ingest.js     # Document chunking and vector indexing
