@@ -4,7 +4,6 @@ Nova Assist is a full-stack chat assistant for employee helpdesk questions. It a
  
 > Built as an independent prototype for the TCS Xplore **Zeta Innovate** challenge. "Nova IT Services", its policies and its tickets are **fictional demo data**. This is not an official TCS tool.
  
-**Demo video:** [ADD YOUR VIDEO LINK HERE]
  
 ## The problem
  
@@ -59,14 +58,7 @@ Input values are validated with Zod. Categories are Network, Hardware, Software,
 ## Evaluation
  
 `eval/test-questions.md` contains 25 test questions with expected answers: 20 answerable from the documents, 3 that the documents do not cover (the assistant should say it does not know), and 2 for the MCP tools.
- 
-| Test group | Result |
-| --- | --- |
-| Questions answered from documents (20) | [X] / 20 correct |
-| Questions the documents do not cover (3) | [X] / 3 correctly declined |
-| Tool questions (2) | [X] / 2 correct |
- 
-[Add one or two lines on what failed and what you learned.]
+
  
 ## Technology stack
  
