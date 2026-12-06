@@ -48,4 +48,3 @@ Send `Authorization: Bearer <token>` on every REST call except signup/login.
 - The AI receives the last 10 messages of the chat as context.
 - Rate limit: 20 messages per user per minute (`app.rate-limit.per-minute`), kept in memory.
 - Caching: the reply to the first message of a chat is cached in memory (same category + same text). It is cleared on restart.
-- Not included on purpose: Docker, CI/CD, hosting, Redis, admin panel/analytics.
