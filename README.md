@@ -2,7 +2,6 @@
  
 Nova Assist is a full-stack chat assistant for employee helpdesk questions. It answers policy and IT how-to questions from a knowledge base (RAG), and it can **raise support tickets** and **check ticket status** by calling tools exposed through an **MCP (Model Context Protocol) server**.
  
-> Built as an independent prototype for the TCS Xplore **Zeta Innovate** challenge. "Nova IT Services", its policies and its tickets are **fictional demo data**. This is not an official TCS tool.
  
  
 ## The problem
